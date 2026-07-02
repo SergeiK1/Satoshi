@@ -1,4 +1,4 @@
-# ⛏️ Satoshi Pendant
+# Satoshi Pendant
 
 A tiny always-on-top desktop pet that solo-mines Bitcoin. Pick a Tamagotchi-style
 character, paste your BTC address, and it hashes away in the corner of your screen
