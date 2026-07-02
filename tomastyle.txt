@@ -1,0 +1,522 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+const C = {
+  void: "#0A0A0F",
+  panel: "#0F0F1A",
+  grid: "#1A1A2E",
+  cyan: "#00F5D4",
+  magenta: "#FF2D78",
+  amber: "#FFB700",
+  green: "#39FF14",
+  dim: "#2A2A4A",
+  text: "#C8C8E8",
+  muted: "#4A4A6A",
+};
+
+// ── Tamagotchi Pixel Art Frames ───────────────────────────────────────────────
+// Each frame: 8×8 pixel grid, drawn with colored dots
+const PIXEL_SIZE = 6;
+
+function PixelSprite({ frame, scale = 1 }) {
+  const ps = PIXEL_SIZE * scale;
+  const colors = {
+    0: "transparent",
+    1: C.cyan,
+    2: C.amber,
+    3: C.magenta,
+    4: C.green,
+    5: "#FFFFFF",
+    6: "#FF6B6B",
+    7: "#8888FF",
+  };
+  return (
+    <div style={{ display: "inline-grid", gridTemplateColumns: `repeat(8, ${ps}px)`, gap: 0, imageRendering: "pixelated" }}>
+      {frame.flat().map((px, i) => (
+        <div key={i} style={{
+          width: ps, height: ps,
+          backgroundColor: colors[px] || "transparent",
+          boxShadow: colors[px] && px !== 0 ? `0 0 ${ps * 0.8}px ${colors[px]}44` : "none",
+        }} />
+      ))}
+    </div>
+  );
+}
+
+// Mining idle — little robot digging
+const FRAMES = {
+  mine1: [
+    [0,0,1,1,1,1,0,0],
+    [0,1,5,1,1,5,1,0],
+    [0,1,1,2,2,1,1,0],
+    [0,1,1,1,1,1,1,0],
+    [0,0,7,1,1,7,0,0],
+    [0,1,7,1,1,7,1,0],
+    [0,1,0,0,0,0,1,0],
+    [0,2,0,0,0,0,2,0],
+  ],
+  mine2: [
+    [0,0,1,1,1,1,0,0],
+    [0,1,5,1,1,5,1,0],
+    [0,1,1,2,2,1,1,0],
+    [0,1,1,1,1,1,1,0],
+    [0,7,1,1,1,1,0,0],
+    [7,1,1,1,1,1,7,0],
+    [0,1,0,0,0,0,1,0],
+    [0,0,2,0,0,2,0,0],
+  ],
+  excited: [
+    [0,4,1,1,1,1,4,0],
+    [4,1,5,1,1,5,1,4],
+    [0,1,1,4,4,1,1,0],
+    [0,1,4,1,1,4,1,0],
+    [0,4,7,1,1,7,4,0],
+    [0,1,7,1,1,7,1,0],
+    [0,4,0,0,0,0,4,0],
+    [4,2,4,0,0,4,2,4],
+  ],
+  sleep: [
+    [0,0,1,1,1,1,0,0],
+    [0,1,0,1,1,0,1,0],
+    [0,1,1,2,2,1,1,0],
+    [0,1,0,1,1,0,1,0],
+    [0,0,0,1,1,0,0,0],
+    [0,0,1,1,1,1,0,0],
+    [0,0,1,0,0,1,0,0],
+    [0,0,2,0,0,2,0,0],
+  ],
+  win: [
+    [3,0,4,1,1,4,0,3],
+    [0,3,5,1,1,5,3,0],
+    [4,1,1,3,3,1,1,4],
+    [0,1,1,1,1,1,1,0],
+    [3,0,7,4,4,7,0,3],
+    [0,1,7,1,1,7,1,0],
+    [4,1,0,0,0,0,1,4],
+    [3,2,4,0,0,4,2,3],
+  ],
+};
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+function randomHex(len) {
+  return Array.from({ length: len }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+}
+
+function formatHashrate(h) {
+  if (h >= 1e12) return `${(h / 1e12).toFixed(2)} TH/s`;
+  if (h >= 1e9)  return `${(h / 1e9).toFixed(2)} GH/s`;
+  if (h >= 1e6)  return `${(h / 1e6).toFixed(2)} MH/s`;
+  if (h >= 1e3)  return `${(h / 1e3).toFixed(2)} KH/s`;
+  return `${h.toFixed(0)} H/s`;
+}
+
+function formatBTC(sat) {
+  return (sat / 1e8).toFixed(8) + " BTC";
+}
+
+// Block reward probability for a tiny miner
+// Real Bitcoin: ~300 EH/s network. A 100 MH/s miner: ~3.3e-10 per block
+const BASE_HASHRATE = 95_000_000; // ~95 MH/s
+const NETWORK_HASHRATE = 300e18;  // 300 EH/s
+const WIN_PROBABILITY = BASE_HASHRATE / NETWORK_HASHRATE;
+const BLOCK_REWARD_SAT = 312_500_000; // 3.125 BTC in satoshis
+
+// ── Scan line overlay ─────────────────────────────────────────────────────────
+function ScanLines() {
+  return (
+    <div style={{
+      position: "absolute", inset: 0, pointerEvents: "none", zIndex: 10,
+      background: "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.15) 2px, rgba(0,0,0,0.15) 4px)",
+      borderRadius: "inherit",
+    }} />
+  );
+}
+
+// ── Scrolling hash feed ───────────────────────────────────────────────────────
+function HashFeed({ hashes }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [hashes]);
+  return (
+    <div ref={ref} style={{
+      height: 80, overflowY: "hidden", fontFamily: "monospace",
+      fontSize: 9, color: C.muted, letterSpacing: "0.05em",
+      display: "flex", flexDirection: "column", gap: 1,
+    }}>
+      {hashes.map((h, i) => (
+        <div key={i} style={{ color: i === hashes.length - 1 ? C.cyan + "99" : C.muted, transition: "color 0.3s" }}>
+          {h}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Main Component ────────────────────────────────────────────────────────────
+export default function CryptoPendant() {
+  const [power, setPower] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [spriteFrame, setSpriteFrame] = useState("sleep");
+  const [hashes, setHashes] = useState([]);
+  const [totalHashes, setTotalHashes] = useState(0);
+  const [blocksAttempted, setBlocksAttempted] = useState(0);
+  const [earnings, setEarnings] = useState(0); // satoshis
+  const [winState, setWinState] = useState(false);
+  const [winMsg, setWinMsg] = useState(null);
+  const [hashrate, setHashrate] = useState(BASE_HASHRATE);
+  const [uptime, setUptime] = useState(0);
+  const [particles, setParticles] = useState([]);
+  const [temp, setTemp] = useState(38);
+
+  // Tick every 400ms when powered
+  useEffect(() => {
+    if (!power) return;
+    const id = setInterval(() => {
+      setTick(t => t + 1);
+    }, 400);
+    return () => clearInterval(id);
+  }, [power]);
+
+  // Main mining logic on each tick
+  useEffect(() => {
+    if (!power || winState) return;
+
+    setUptime(u => u + 0.4);
+    setTemp(38 + Math.sin(uptime * 0.1) * 4 + Math.random() * 3);
+
+    // Vary hashrate slightly
+    const jitter = (Math.random() - 0.5) * 0.05;
+    setHashrate(h => Math.max(80e6, h * (1 + jitter)));
+
+    // New hash line
+    const newHash = `${randomHex(4)} | 0x${randomHex(16)} → ${randomHex(8)}`;
+    setHashes(prev => [...prev.slice(-12), newHash]);
+
+    // Count hashes per tick (~hashrate * 0.4s)
+    const hashesThisTick = Math.floor(hashrate * 0.4);
+    setTotalHashes(h => h + hashesThisTick);
+
+    // Each tick = one block attempt
+    setBlocksAttempted(b => b + 1);
+
+    // Sprite animation
+    setSpriteFrame(tick % 2 === 0 ? "mine1" : "mine2");
+
+    // Did we win? (very rare, but we cheat it slightly for demo — long streaks still required)
+    // Real: WIN_PROBABILITY per block. For demo realism we keep true odds but allow manual test
+    if (Math.random() < WIN_PROBABILITY * 10000) { // boosted for demo possibility
+      triggerWin();
+    }
+  }, [tick]);
+
+  const triggerWin = useCallback(() => {
+    setWinState(true);
+    setSpriteFrame("win");
+    setEarnings(e => e + BLOCK_REWARD_SAT);
+    setWinMsg("BLOCK FOUND! 🏆");
+    // Particle burst
+    setParticles(Array.from({ length: 20 }, (_, i) => ({
+      id: Date.now() + i,
+      x: 50 + (Math.random() - 0.5) * 80,
+      y: 50 + (Math.random() - 0.5) * 80,
+      dx: (Math.random() - 0.5) * 4,
+      dy: -(Math.random() * 3 + 1),
+      life: 1,
+      color: [C.cyan, C.amber, C.magenta, C.green][Math.floor(Math.random() * 4)],
+    })));
+    setTimeout(() => {
+      setWinState(false);
+      setWinMsg(null);
+      setParticles([]);
+      setSpriteFrame("mine1");
+    }, 6000);
+  }, []);
+
+  const togglePower = () => {
+    setPower(p => {
+      if (!p) setSpriteFrame("mine1");
+      else setSpriteFrame("sleep");
+      return !p;
+    });
+  };
+
+  const formatUptime = (s) => {
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = Math.floor(s % 60);
+    return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;
+  };
+
+  const oddsDisplay = `1 in ${Math.round(1 / WIN_PROBABILITY / 10000).toLocaleString()}`;
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: `radial-gradient(ellipse at center, #0D0D1F 0%, #050508 100%)`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontFamily: "'Space Grotesk', 'JetBrains Mono', monospace",
+      padding: 24,
+    }}>
+
+      {/* Desk surface */}
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0 }}>
+
+        {/* ── Pendant Body ── */}
+        <div style={{
+          width: 240,
+          background: `linear-gradient(160deg, #1C1C2E 0%, #12121F 60%, #0A0A14 100%)`,
+          borderRadius: "28px 28px 18px 18px",
+          border: `1.5px solid ${C.dim}`,
+          boxShadow: `0 0 60px #00F5D408, 0 20px 60px #00000088, inset 0 1px 0 #2A2A4A`,
+          padding: "16px 14px 20px",
+          position: "relative",
+          overflow: "hidden",
+        }}>
+          <ScanLines />
+
+          {/* Top accent line */}
+          <div style={{
+            position: "absolute", top: 0, left: "20%", right: "20%", height: 2,
+            background: `linear-gradient(90deg, transparent, ${power ? C.cyan : C.dim}, transparent)`,
+            borderRadius: 2,
+            transition: "background 1s",
+          }} />
+
+          {/* Brand */}
+          <div style={{ textAlign: "center", marginBottom: 10, position: "relative" }}>
+            <div style={{ fontSize: 9, letterSpacing: "0.3em", color: C.muted, textTransform: "uppercase" }}>
+              SATOSHI PENDANT
+            </div>
+            <div style={{ fontSize: 7, color: C.muted + "66", letterSpacing: "0.15em" }}>
+              model SP-1 · bitcoin solo miner
+            </div>
+          </div>
+
+          {/* ── Screen ── */}
+          <div style={{
+            background: C.void,
+            borderRadius: 10,
+            border: `1px solid ${power ? C.cyan + "33" : C.dim}`,
+            padding: "10px 10px 8px",
+            position: "relative",
+            overflow: "hidden",
+            boxShadow: power
+              ? `inset 0 0 30px #00F5D408, 0 0 20px ${C.cyan}22`
+              : "inset 0 0 20px #00000066",
+            transition: "border-color 0.5s, box-shadow 0.5s",
+          }}>
+            <ScanLines />
+
+            {/* WIN OVERLAY */}
+            {winState && (
+              <div style={{
+                position: "absolute", inset: 0, zIndex: 20,
+                background: "radial-gradient(ellipse, #FFB70022 0%, transparent 70%)",
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+                gap: 8,
+              }}>
+                {particles.map(p => (
+                  <div key={p.id} style={{
+                    position: "absolute",
+                    left: `${p.x}%`, top: `${p.y}%`,
+                    width: 4, height: 4, borderRadius: "50%",
+                    background: p.color,
+                    boxShadow: `0 0 6px ${p.color}`,
+                    animation: "float 2s ease-out forwards",
+                  }} />
+                ))}
+                <div style={{
+                  fontSize: 13, fontWeight: 700, color: C.amber,
+                  letterSpacing: "0.1em", textAlign: "center",
+                  textShadow: `0 0 20px ${C.amber}`,
+                  animation: "pulse 0.5s infinite alternate",
+                }}>
+                  ⚡ BLOCK FOUND ⚡
+                </div>
+                <div style={{ fontSize: 9, color: C.green, letterSpacing: "0.05em" }}>
+                  +3.125 BTC
+                </div>
+              </div>
+            )}
+
+            {!power ? (
+              <div style={{ height: 260, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                <PixelSprite frame={FRAMES.sleep} scale={1} />
+                <div style={{ fontSize: 8, color: C.muted, letterSpacing: "0.2em", marginTop: 8 }}>STANDBY</div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {/* Status bar */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <div style={{ width: 5, height: 5, borderRadius: "50%", background: C.green, boxShadow: `0 0 6px ${C.green}`, animation: "blink 1.2s infinite" }} />
+                    <span style={{ fontSize: 7, color: C.green, letterSpacing: "0.2em" }}>MINING</span>
+                  </div>
+                  <span style={{ fontSize: 7, color: C.muted, fontFamily: "monospace" }}>{formatUptime(uptime)}</span>
+                </div>
+
+                {/* Tamagotchi */}
+                <div style={{ display: "flex", justifyContent: "center", alignItems: "center", padding: "4px 0", position: "relative" }}>
+                  {/* Ambient glow */}
+                  <div style={{
+                    position: "absolute", width: 60, height: 60, borderRadius: "50%",
+                    background: `radial-gradient(circle, ${winState ? C.amber : C.cyan}22 0%, transparent 70%)`,
+                    animation: "breathe 2s ease-in-out infinite",
+                  }} />
+                  <PixelSprite frame={FRAMES[winState ? "win" : (tick % 2 === 0 ? "mine1" : "mine2")]} scale={1} />
+                </div>
+
+                {/* Hashrate */}
+                <div style={{
+                  background: C.grid, borderRadius: 6, padding: "6px 8px",
+                  border: `1px solid ${C.dim}`,
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                    <span style={{ fontSize: 7, color: C.muted, letterSpacing: "0.15em" }}>HASHRATE</span>
+                    <span style={{ fontSize: 8, color: C.cyan, fontFamily: "monospace" }}>{formatHashrate(hashrate)}</span>
+                  </div>
+                  {/* Bar */}
+                  <div style={{ height: 3, background: C.dim, borderRadius: 2, overflow: "hidden" }}>
+                    <div style={{
+                      height: "100%", width: `${(hashrate / 120e6) * 100}%`,
+                      background: `linear-gradient(90deg, ${C.cyan}, ${C.magenta})`,
+                      transition: "width 0.4s",
+                      borderRadius: 2,
+                    }} />
+                  </div>
+                </div>
+
+                {/* Stats grid */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+                  {[
+                    { label: "HASHES", value: totalHashes > 1e9 ? `${(totalHashes/1e9).toFixed(1)}G` : totalHashes > 1e6 ? `${(totalHashes/1e6).toFixed(1)}M` : totalHashes.toLocaleString() },
+                    { label: "ATTEMPTS", value: blocksAttempted.toLocaleString() },
+                    { label: "ODDS", value: oddsDisplay, color: C.amber },
+                    { label: "TEMP", value: `${temp.toFixed(0)}°C`, color: temp > 55 ? C.magenta : C.text },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} style={{
+                      background: C.grid, borderRadius: 5, padding: "4px 6px",
+                      border: `1px solid ${C.dim}`,
+                    }}>
+                      <div style={{ fontSize: 6, color: C.muted, letterSpacing: "0.15em" }}>{label}</div>
+                      <div style={{ fontSize: 9, color: color || C.text, fontFamily: "monospace", marginTop: 1 }}>{value}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Earnings */}
+                <div style={{
+                  background: earnings > 0 ? `${C.amber}11` : C.grid,
+                  border: `1px solid ${earnings > 0 ? C.amber + "44" : C.dim}`,
+                  borderRadius: 6, padding: "5px 8px",
+                  display: "flex", justifyContent: "space-between", alignItems: "center",
+                  transition: "all 0.5s",
+                }}>
+                  <span style={{ fontSize: 7, color: C.muted, letterSpacing: "0.1em" }}>EARNED</span>
+                  <span style={{ fontSize: 8, color: earnings > 0 ? C.amber : C.muted, fontFamily: "monospace" }}>
+                    {formatBTC(earnings)}
+                  </span>
+                </div>
+
+                {/* Hash feed */}
+                <div style={{ borderRadius: 5, overflow: "hidden", background: C.panel, padding: "4px 6px", border: `1px solid ${C.dim}` }}>
+                  <div style={{ fontSize: 6, color: C.muted, letterSpacing: "0.15em", marginBottom: 3 }}>HASH FEED</div>
+                  <HashFeed hashes={hashes} />
+                </div>
+
+                {/* Lottery message */}
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: 7, color: C.muted, letterSpacing: "0.05em" }}>
+                    every hash is a lottery ticket
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ── Controls ── */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, padding: "0 4px" }}>
+            {/* LED indicator */}
+            <div style={{ display: "flex", gap: 5 }}>
+              {["pwr", "net", "blk"].map((led, i) => (
+                <div key={led} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                  <div style={{
+                    width: 5, height: 5, borderRadius: "50%",
+                    background: power ? [C.green, C.cyan, C.amber][i] : C.dim,
+                    boxShadow: power ? `0 0 6px ${[C.green, C.cyan, C.amber][i]}` : "none",
+                    animation: power && i === 1 ? "blink 0.8s infinite" : "none",
+                    transition: "all 0.5s",
+                  }} />
+                  <span style={{ fontSize: 5, color: C.muted, letterSpacing: "0.1em" }}>{led}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Power button */}
+            <button
+              onClick={togglePower}
+              style={{
+                width: 36, height: 36, borderRadius: "50%",
+                background: power
+                  ? `radial-gradient(circle, ${C.magenta}44, ${C.magenta}11)`
+                  : `radial-gradient(circle, ${C.dim}, #0A0A14)`,
+                border: `1.5px solid ${power ? C.magenta : C.dim}`,
+                cursor: "pointer",
+                color: power ? C.magenta : C.muted,
+                fontSize: 14,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                boxShadow: power ? `0 0 12px ${C.magenta}44, inset 0 0 8px ${C.magenta}22` : "none",
+                transition: "all 0.3s",
+                outline: "none",
+              }}
+            >
+              ⏻
+            </button>
+
+            {/* Manual test win button (hidden delight) */}
+            <button
+              onClick={power ? triggerWin : undefined}
+              style={{
+                fontSize: 7, color: power ? C.muted : C.dim + "44",
+                background: "none", border: "none", cursor: power ? "pointer" : "default",
+                letterSpacing: "0.1em", padding: 4,
+                fontFamily: "monospace",
+              }}
+              title="Simulate block win"
+            >
+              TEST
+            </button>
+          </div>
+        </div>
+
+        {/* ── USB cable ── */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0 }}>
+          <div style={{ width: 18, height: 30, background: `linear-gradient(180deg, #1C1C2E, #2A2A3A)`, borderRadius: "0 0 4px 4px", border: `1px solid ${C.dim}`, borderTop: "none" }} />
+          <div style={{ width: 6, height: 60, background: `linear-gradient(180deg, #3A3A5A, #2A2A3A)`, borderRadius: "0 0 3px 3px" }} />
+          <div style={{ width: 14, height: 8, background: "#1A1A2A", borderRadius: "0 0 3px 3px", border: `1px solid ${C.dim}` }} />
+        </div>
+
+        {/* ── Caption ── */}
+        <div style={{ marginTop: 20, textAlign: "center" }}>
+          <div style={{ fontSize: 10, color: C.muted, letterSpacing: "0.2em", textTransform: "uppercase" }}>
+            Solo Bitcoin Miner
+          </div>
+          <div style={{ fontSize: 9, color: C.muted + "77", marginTop: 3 }}>
+            plug in · let it run · wait for the impossible
+          </div>
+        </div>
+      </div>
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&display=swap');
+        @keyframes blink { 0%,100% { opacity:1 } 50% { opacity:0.2 } }
+        @keyframes breathe { 0%,100% { transform: scale(1); opacity:0.6 } 50% { transform: scale(1.3); opacity:1 } }
+        @keyframes pulse { from { opacity:0.7 } to { opacity:1 } }
+        @keyframes float { to { transform: translateY(-40px); opacity:0 } }
+      `}</style>
+    </div>
+  );
+}
