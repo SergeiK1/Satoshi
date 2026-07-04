@@ -8,6 +8,12 @@ use std::path::PathBuf;
 pub struct Settings {
     pub address: String,
     pub character: String,
+    /// Ore skin id (mix-and-match with any character/pickaxe).
+    pub ore: String,
+    /// Pickaxe skin id.
+    pub pickaxe: String,
+    /// UI theme id: "neo", "wood" or "garden".
+    pub theme: String,
     /// CPU throttle as a percentage of one core, 5–50.
     pub throttle: u32,
     /// Optional Bitcoin Core-compatible RPC endpoint for true solo mining.
@@ -21,6 +27,9 @@ impl Default for Settings {
         Settings {
             address: String::new(),
             character: String::new(),
+            ore: String::new(),
+            pickaxe: String::new(),
+            theme: String::new(),
             throttle: 15,
             rpc_url: String::new(),
             rpc_user: String::new(),

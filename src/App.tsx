@@ -2,13 +2,35 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CharacterPreview, MiningScene, SceneState } from "./Character";
-import { CHARACTERS } from "./characters";
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import {
+  CharacterPreview,
+  GardenFrame,
+  MiningScene,
+  OrePreview,
+  PickaxePreview,
+  SceneState,
+} from "./Character";
+import {
+  CHARACTERS,
+  ORES,
+  PICKAXES,
+  THEMES,
+  ThemeId,
+  findCharacter,
+  findOre,
+  findPickaxe,
+  oreForTheme,
+  pickaxeForTheme,
+} from "./characters";
 import "./App.css";
 
 interface Settings {
   address: string;
   character: string;
+  ore: string;
+  pickaxe: string;
+  theme: string;
   throttle: number;
   rpc_url: string;
   rpc_user: string;
@@ -16,6 +38,11 @@ interface Settings {
 }
 
 type Screen = "loading" | "wallet" | "picker" | "pendant";
+
+const FULL_SIZE = { w: 252, h: 452 };
+// Sized to hug the mining scene: 21 * 5 wide, 13.5 * 5 tall, plus padding + border.
+const COMPACT_SIZE = { w: 126, h: 88 };
+const COMBO_WINDOW_MS = 1600;
 
 function formatRate(rate: number): string {
   if (rate >= 1e6) return `${(rate / 1e6).toFixed(2)} MH/s`;
@@ -60,27 +87,34 @@ export default function App() {
 
   if (screen === "loading" || !settings) return <div className="shell" />;
 
+  const theme = (settings.theme || "neo") as ThemeId;
+
+  const save = async (next: Settings) => {
+    await invoke("save_settings", { settings: next });
+    setSettings(next);
+  };
+
   return (
-    <div className="shell">
+    <div className="shell" data-theme={theme}>
       <div className="scanlines" />
       <div className={`accent-line ${screen === "pendant" ? "accent-on" : ""}`} />
+      {theme === "garden" && <GardenFrame />}
+      {theme === "wood" && <div className="wood-frame" />}
       {screen === "wallet" && (
         <WalletSetup
           initial={settings.address}
           onDone={async (address) => {
             const next = { ...settings, address };
-            await invoke("save_settings", { settings: next });
-            setSettings(next);
+            await save(next);
             setScreen(next.character ? "pendant" : "picker");
           }}
         />
       )}
       {screen === "picker" && (
-        <CharacterPicker
-          onDone={async (character) => {
-            const next = { ...settings, character };
-            await invoke("save_settings", { settings: next });
-            setSettings(next);
+        <GearPicker
+          settings={settings}
+          onDone={async (character, ore, pickaxe) => {
+            await save({ ...settings, character, ore, pickaxe });
             setScreen("pendant");
           }}
         />
@@ -88,8 +122,13 @@ export default function App() {
       {screen === "pendant" && (
         <Pendant
           settings={settings}
-          onChangeCharacter={() => setScreen("picker")}
+          onChangeGear={() => setScreen("picker")}
           onChangeWallet={() => setScreen("wallet")}
+          onChangeTheme={async () => {
+            const idx = THEMES.findIndex((t) => t.id === theme);
+            const next = THEMES[(idx + 1) % THEMES.length].id;
+            await save({ ...settings, theme: next });
+          }}
         />
       )}
     </div>
@@ -142,25 +181,104 @@ function WalletSetup({
   );
 }
 
-function CharacterPicker({ onDone }: { onDone: (id: string) => void }) {
-  const [selected, setSelected] = useState(CHARACTERS[0].id);
+type GearTab = "miner" | "ore" | "pickaxe";
+
+/** Mix-and-match picker: character, ore and pickaxe are chosen independently. */
+function GearPicker({
+  settings,
+  onDone,
+}: {
+  settings: Settings;
+  onDone: (character: string, ore: string, pickaxe: string) => void;
+}) {
+  const [tab, setTab] = useState<GearTab>("miner");
+  const [character, setCharacter] = useState(settings.character || CHARACTERS[0].id);
+  const [ore, setOre] = useState(settings.ore);
+  const [pickaxe, setPickaxe] = useState(settings.pickaxe);
+  // Until the user explicitly picks an ore/pickaxe, follow the character's
+  // theme so each miner comes with its matching set by default.
+  const [oreTouched, setOreTouched] = useState(Boolean(settings.ore));
+  const [pickTouched, setPickTouched] = useState(Boolean(settings.pickaxe));
+
+  const pickCharacter = (id: string) => {
+    setCharacter(id);
+    const t = findCharacter(id).theme;
+    if (!oreTouched) setOre(oreForTheme(t).id);
+    if (!pickTouched) setPickaxe(pickaxeForTheme(t).id);
+  };
+
+  const effOre = ore || oreForTheme(findCharacter(character).theme).id;
+  const effPick = pickaxe || pickaxeForTheme(findCharacter(character).theme).id;
+
   return (
     <div className="screen" data-tauri-drag-region>
-      <div className="brand">CHOOSE MINER</div>
-      <div className="picker-grid">
-        {CHARACTERS.map((c) => (
+      <div className="brand">GEAR UP</div>
+      <div className="tab-row">
+        {(["miner", "ore", "pickaxe"] as GearTab[]).map((t) => (
           <button
-            key={c.id}
-            className={`pick ${selected === c.id ? "pick-active" : ""}`}
-            style={selected === c.id ? { borderColor: c.accent, color: c.accent } : {}}
-            onClick={() => setSelected(c.id)}
+            key={t}
+            className={`tab ${tab === t ? "tab-active" : ""}`}
+            onClick={() => setTab(t)}
           >
-            <CharacterPreview def={c} />
-            <span>{c.name}</span>
+            {t.toUpperCase()}
           </button>
         ))}
       </div>
-      <button className="primary" onClick={() => onDone(selected)}>
+
+      {tab === "miner" && (
+        <div className="picker-grid">
+          {CHARACTERS.map((c) => (
+            <button
+              key={c.id}
+              className={`pick ${character === c.id ? "pick-active" : ""}`}
+              style={character === c.id ? { borderColor: c.accent, color: c.accent } : {}}
+              onClick={() => pickCharacter(c.id)}
+            >
+              <CharacterPreview def={c} />
+              <span>{c.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === "ore" && (
+        <div className="picker-grid">
+          {ORES.map((o) => (
+            <button
+              key={o.id}
+              className={`pick ${effOre === o.id ? "pick-active" : ""}`}
+              style={effOre === o.id ? { borderColor: o.accent, color: o.accent } : {}}
+              onClick={() => {
+                setOre(o.id);
+                setOreTouched(true);
+              }}
+            >
+              <OrePreview ore={o} />
+              <span>{o.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === "pickaxe" && (
+        <div className="picker-grid">
+          {PICKAXES.map((p) => (
+            <button
+              key={p.id}
+              className={`pick ${effPick === p.id ? "pick-active" : ""}`}
+              onClick={() => {
+                setPickaxe(p.id);
+                setPickTouched(true);
+              }}
+            >
+              <PickaxePreview pick={p} />
+              <span>{p.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <button className="primary" onClick={() => onDone(character, effOre, effPick)}>
         START MINING
       </button>
     </div>
@@ -171,21 +289,33 @@ const HELP_TEXT = `Your pet performs real Bitcoin mining. It repeatedly hashes c
 
 There is no pool, no account, and no middleman. The payout is written into the block itself, so nothing needs to be claimed or signed afterward — the coins are simply yours.
 
+The ore on screen is just for fun — it wears down as your pet swings and a fresh one rolls in. Click your pet to land bonus strikes and chain combos.
+
 The odds of finding a block on a laptop are astronomically low. Think of it as a lottery ticket that never expires.`;
 
 function Pendant({
   settings,
-  onChangeCharacter,
+  onChangeGear,
   onChangeWallet,
+  onChangeTheme,
 }: {
   settings: Settings;
-  onChangeCharacter: () => void;
+  onChangeGear: () => void;
   onChangeWallet: () => void;
+  onChangeTheme: () => void;
 }) {
-  const def = useMemo(
-    () => CHARACTERS.find((c) => c.id === settings.character) ?? CHARACTERS[0],
-    [settings.character]
+  const def = useMemo(() => findCharacter(settings.character), [settings.character]);
+  const oreDef = useMemo(
+    () => (settings.ore ? findOre(settings.ore) : oreForTheme(def.theme)),
+    [settings.ore, def.theme]
   );
+  const pickDef = useMemo(
+    () => (settings.pickaxe ? findPickaxe(settings.pickaxe) : pickaxeForTheme(def.theme)),
+    [settings.pickaxe, def.theme]
+  );
+  const themeName =
+    THEMES.find((t) => t.id === (settings.theme || "neo"))?.name ?? "NEO FUTURE";
+
   const [mining, setMining] = useState(true);
   const [rate, setRate] = useState(0);
   const [height, setHeight] = useState(0);
@@ -197,8 +327,13 @@ function Pendant({
   const [win, setWin] = useState<{ hash: string; outcome: string } | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [reacting, setReacting] = useState(false);
-  const reactTimer = useRef<number>(0);
+  const [compact, setCompact] = useState(false);
+  const [strikes, setStrikes] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [oresCracked, setOresCracked] = useState(0);
+  const [shakeOn, setShakeOn] = useState(false);
+  const shakeTimer = useRef(0);
+  const lastStrike = useRef(0);
 
   useEffect(() => {
     invoke("start_mining").catch((e) => setStatus(String(e)));
@@ -243,20 +378,67 @@ function Pendant({
     setMining(!mining);
   };
 
-  const poke = () => {
-    if (win) return;
-    setReacting(true);
-    window.clearTimeout(reactTimer.current);
-    reactTimer.current = window.setTimeout(() => setReacting(false), 1100);
+  const setCompactMode = async (on: boolean) => {
+    const size = on ? COMPACT_SIZE : FULL_SIZE;
+    await getCurrentWindow().setSize(new LogicalSize(size.w, size.h));
+    setCompact(on);
+    setShowMenu(false);
   };
 
-  const state: SceneState = win
-    ? "celebrating"
-    : reacting
-    ? "reacting"
-    : mining
-    ? "mining"
-    : "sleeping";
+  /** Click interaction: land a bonus strike on the ore, chain combos. */
+  const strike = () => {
+    if (win || !mining) return;
+    const now = Date.now();
+    setCombo((c) => (now - lastStrike.current < COMBO_WINDOW_MS ? c + 1 : 1));
+    lastStrike.current = now;
+    setStrikes((s) => s + 1);
+    setShakeOn(true);
+    window.clearTimeout(shakeTimer.current);
+    shakeTimer.current = window.setTimeout(() => setShakeOn(false), 260);
+  };
+
+  const onOreBreak = () => {
+    setOresCracked((n) => {
+      const next = n + 1;
+      setFeed((f) => [...f.slice(-8), `› ore cracked! fresh ${oreDef.name.toLowerCase()} rolled in (#${next})`]);
+      return next;
+    });
+  };
+
+  const state: SceneState = win ? "celebrating" : mining ? "mining" : "sleeping";
+
+  const scene = (size: number) => (
+    <MiningScene
+      def={def}
+      ore={oreDef}
+      pick={pickDef}
+      state={state}
+      size={size}
+      strikes={strikes}
+      combo={combo}
+      onOreBreak={onOreBreak}
+    />
+  );
+
+  if (compact) {
+    return (
+      <div className="pendant compact" data-tauri-drag-region>
+        <div className="compact-controls">
+          <button className="icon-btn" title="Expand" onClick={() => setCompactMode(false)}>
+            ⛶
+          </button>
+          <button className="icon-btn" onClick={() => getCurrentWindow().hide()}>_</button>
+        </div>
+        <div className={`stage mini ${shakeOn ? "stage-shake" : ""}`} onClick={strike}>
+          <div
+            className="glow"
+            style={{ background: `radial-gradient(circle, ${def.accent}22 0%, transparent 70%)` }}
+          />
+          {scene(5)}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pendant" data-tauri-drag-region>
@@ -270,14 +452,20 @@ function Pendant({
         <div className="topbtns">
           <button className="icon-btn" onClick={() => setShowHelp(true)}>?</button>
           <button className="icon-btn" onClick={() => setShowMenu(!showMenu)}>*</button>
+          <button className="icon-btn" title="Condense" onClick={() => setCompactMode(true)}>
+            ▣
+          </button>
           <button className="icon-btn" onClick={() => getCurrentWindow().hide()}>_</button>
         </div>
       </div>
 
       {showMenu && (
         <div className="overlay-panel">
-          <button className="menu-btn" onClick={onChangeCharacter}>CHANGE MINER</button>
+          <button className="menu-btn" onClick={onChangeGear}>CHANGE GEAR</button>
           <button className="menu-btn" onClick={onChangeWallet}>CHANGE WALLET</button>
+          <button className="menu-btn" onClick={onChangeTheme}>
+            THEME: {themeName}
+          </button>
           <button className="menu-btn" onClick={() => setShowMenu(false)}>CLOSE</button>
         </div>
       )}
@@ -290,12 +478,12 @@ function Pendant({
         </div>
       )}
 
-      <div className="stage" onClick={poke}>
+      <div className={`stage ${shakeOn ? "stage-shake" : ""}`} onClick={strike}>
         <div
           className="glow"
           style={{ background: `radial-gradient(circle, ${def.accent}22 0%, transparent 70%)` }}
         />
-        <MiningScene def={def} state={state} />
+        {scene(7)}
       </div>
 
       {win ? (
@@ -332,7 +520,7 @@ function Pendant({
             {feed.length === 0 && <div className="feed-line">{status}</div>}
             {feed.map((h, i) => (
               <div key={i} className={`feed-line ${i === feed.length - 1 ? "feed-new" : ""}`}>
-                {h.slice(0, 32)}
+                {h.slice(0, 42)}
               </div>
             ))}
           </div>
@@ -347,7 +535,11 @@ function Pendant({
         >
           {mining ? "II" : ">"}
         </button>
-        <span className="tagline">every hash is a lottery ticket</span>
+        <span className="tagline">
+          {oresCracked > 0
+            ? `ores cracked: ${oresCracked}`
+            : "every hash is a lottery ticket"}
+        </span>
       </div>
     </div>
   );

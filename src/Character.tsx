@@ -1,16 +1,20 @@
-import { useEffect, useState } from "react";
+import { CSSProperties, useEffect, useRef, useState } from "react";
 import {
   CharacterDef,
   Face,
-  ORE,
-  ORE_PALETTE,
-  PICKAXE,
-  PICKAXE_PALETTE,
+  OreDef,
+  PickaxeDef,
+  ROSE,
+  ROSE_PALETTE,
   SPARK,
-  SPARK_PALETTE,
+  sparkPalette,
 } from "./characters";
 
 export type SceneState = "mining" | "sleeping" | "celebrating" | "reacting";
+
+const HITS_PER_STAGE = 3;
+const SWING_MS = 900; // must match the CSS swing animation duration
+const SHATTER_MS = 500;
 
 export function PixelGrid({
   grid,
@@ -47,17 +51,86 @@ export function PixelGrid({
   );
 }
 
-/** The full mining scene: character, pickaxe swing, ore, impact spark. */
+/**
+ * The full mining scene: character, pickaxe swing, wearing ore, impact spark.
+ * The ore chips through its wear stages as swings land; when it's spent it
+ * shatters and a fresh one rolls in. Clicks from the parent arrive as an
+ * incrementing `strikes` counter and land bonus hits.
+ */
 export function MiningScene({
   def,
+  ore,
+  pick,
   state,
   size = 7,
+  strikes = 0,
+  combo = 0,
+  onOreBreak,
 }: {
   def: CharacterDef;
+  ore: OreDef;
+  pick: PickaxeDef;
   state: SceneState;
   size?: number;
+  strikes?: number;
+  combo?: number;
+  onOreBreak?: () => void;
 }) {
   const [blink, setBlink] = useState(false);
+  const [hits, setHits] = useState(0);
+  const [shattering, setShattering] = useState(false);
+  const [strikeFx, setStrikeFx] = useState(0);
+  const shatterRef = useRef(false);
+  const breakCb = useRef(onOreBreak);
+  breakCb.current = onOreBreak;
+
+  const totalHits = ore.stages.length * HITS_PER_STAGE;
+
+  const applyHit = () => {
+    if (shatterRef.current) return;
+    setHits((h) => {
+      const n = h + 1;
+      if (n >= totalHits) {
+        shatterRef.current = true;
+        setShattering(true);
+        window.setTimeout(() => {
+          shatterRef.current = false;
+          setShattering(false);
+          setHits(0);
+        }, SHATTER_MS);
+        breakCb.current?.();
+        return totalHits - 1; // hold the last sliver while it shatters
+      }
+      return n;
+    });
+  };
+
+  // Swings land on the ore at the pace of the pickaxe animation.
+  useEffect(() => {
+    if (state !== "mining") return;
+    const id = setInterval(applyHit, SWING_MS);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, ore.id]);
+
+  // Fresh ore when the skin changes.
+  useEffect(() => {
+    setHits(0);
+  }, [ore.id]);
+
+  // Player clicks: bonus strike + flash.
+  const firstStrike = useRef(true);
+  useEffect(() => {
+    if (firstStrike.current) {
+      firstStrike.current = false;
+      return;
+    }
+    applyHit();
+    setStrikeFx((n) => n + 1);
+    const id = window.setTimeout(() => setStrikeFx(0), 320);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strikes]);
 
   // Occasional blink while mining.
   useEffect(() => {
@@ -71,47 +144,82 @@ export function MiningScene({
 
   const face: Face =
     state === "sleeping" ? "closed"
-    : state === "celebrating" || state === "reacting" ? "happy"
+    : state === "celebrating" || state === "reacting" || strikeFx > 0 ? "happy"
     : blink ? "closed"
     : "open";
 
   const bodyW = 12 * size;
   const showPick = state === "mining" || state === "celebrating";
+  const stage = Math.min(Math.floor(hits / HITS_PER_STAGE), ore.stages.length - 1);
+  const sparks = sparkPalette(ore.accent);
 
   return (
     <div
       className={`scene scene-${state}`}
       style={{ position: "relative", width: bodyW + 9 * size, height: 13.5 * size }}
     >
-      <div className={state === "mining" ? "body-mining" : state === "celebrating" ? "body-party" : state === "reacting" ? "body-react" : "body-sleep"}>
+      <div
+        className={
+          strikeFx > 0 ? "body-strike"
+          : state === "mining" ? "body-mining"
+          : state === "celebrating" ? "body-party"
+          : state === "reacting" ? "body-react"
+          : "body-sleep"
+        }
+      >
         <PixelGrid grid={def.body(face)} palette={def.palette} size={size} />
       </div>
 
       {showPick && (
         <div
-          className={state === "celebrating" ? "pick-party" : "pick-swing"}
+          className={
+            strikeFx > 0 ? "pick-strike"
+            : state === "celebrating" ? "pick-party"
+            : "pick-swing"
+          }
           style={{
             position: "absolute",
             left: bodyW - 2 * size,
-            top: 1.5 * size,
+            top: 2.5 * size,
             transformOrigin: `${4 * size}px ${8 * size}px`,
           }}
         >
-          <PixelGrid grid={PICKAXE} palette={PICKAXE_PALETTE} size={size * 0.8} />
+          <PixelGrid grid={pick.grid} palette={pick.palette} size={size * 0.8} />
         </div>
       )}
 
       {state === "mining" && (
         <>
-          <div style={{ position: "absolute", right: 0, bottom: 0 }}>
-            <PixelGrid grid={ORE} palette={ORE_PALETTE} size={size * 0.7} glow={false} />
-          </div>
           <div
-            className="spark"
-            style={{ position: "absolute", right: 3.5 * size, bottom: 3 * size }}
+            key={shattering ? "shatter" : `stage-${stage}-${hits}`}
+            className={shattering ? "ore-shatter" : "ore-hit"}
+            style={{ position: "absolute", right: 0, bottom: 0 }}
           >
-            <PixelGrid grid={SPARK} palette={SPARK_PALETTE} size={size * 0.5} />
+            <PixelGrid grid={ore.stages[stage]} palette={ore.palette} size={size * 0.7} glow={false} />
           </div>
+          {shattering ? (
+            <div className="ore-burst" style={{ position: "absolute", right: 2 * size, bottom: 1.5 * size }}>
+              <PixelGrid grid={SPARK} palette={sparks} size={size * 0.9} />
+            </div>
+          ) : (
+            <div className="spark" style={{ position: "absolute", right: 1.2 * size, bottom: 4 * size }}>
+              <PixelGrid grid={SPARK} palette={sparks} size={size * 0.5} />
+            </div>
+          )}
+          {strikeFx > 0 && (
+            <div
+              key={strikeFx}
+              className="strike-spark"
+              style={{ position: "absolute", right: 1.5 * size, bottom: 3.5 * size }}
+            >
+              <PixelGrid grid={SPARK} palette={sparks} size={size * 0.7} />
+            </div>
+          )}
+          {strikeFx > 0 && combo > 1 && (
+            <div key={`combo-${strikes}`} className="combo-pop" style={{ color: ore.accent }}>
+              x{combo}
+            </div>
+          )}
         </>
       )}
 
@@ -124,4 +232,36 @@ export function MiningScene({
 /** Small static preview used in the character picker. */
 export function CharacterPreview({ def, size = 4 }: { def: CharacterDef; size?: number }) {
   return <PixelGrid grid={def.body("open")} palette={def.palette} size={size} />;
+}
+
+export function OrePreview({ ore, size = 5 }: { ore: OreDef; size?: number }) {
+  return <PixelGrid grid={ore.stages[0]} palette={ore.palette} size={size} glow={false} />;
+}
+
+export function PickaxePreview({ pick, size = 5 }: { pick: PickaxeDef; size?: number }) {
+  return <PixelGrid grid={pick.grid} palette={pick.palette} size={size} />;
+}
+
+/** Pixel roses around the perimeter — rendered only for the garden theme. */
+export function GardenFrame() {
+  const spots: Array<CSSProperties> = [
+    { top: 4, left: 6 },
+    { top: 4, right: 6 },
+    { bottom: 6, left: 6 },
+    { bottom: 6, right: 6 },
+    { top: "48%", left: 2 },
+    { top: "48%", right: 2 },
+    { top: 4, left: "46%" },
+    { bottom: 6, left: "46%" },
+  ];
+  return (
+    <div className="garden-frame">
+      <div className="garden-vine" />
+      {spots.map((pos, i) => (
+        <div key={i} style={{ position: "absolute", ...pos }}>
+          <PixelGrid grid={ROSE} palette={ROSE_PALETTE} size={3} glow={false} />
+        </div>
+      ))}
+    </div>
+  );
 }
