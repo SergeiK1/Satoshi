@@ -14,6 +14,8 @@ export type SceneState = "mining" | "sleeping" | "celebrating" | "reacting";
 
 const HITS_PER_STAGE = 3;
 const SWING_MS = 900; // must match the CSS swing animation duration
+const IMPACT_FRACTION = 0.57; // point in the swing where the pick meets the ore
+const STRIKE_MS = 320; // must match the pick-strike animation duration
 const SHATTER_MS = 500;
 
 export function PixelGrid({
@@ -80,7 +82,12 @@ export function MiningScene({
   const [hits, setHits] = useState(0);
   const [shattering, setShattering] = useState(false);
   const [strikeFx, setStrikeFx] = useState(0);
+  // Remount key for the pick + spark after a power strike, so the looping
+  // swing restarts from zero and both stay in phase.
+  const [swingEpoch, setSwingEpoch] = useState(0);
   const shatterRef = useRef(false);
+  const strikeFxRef = useRef(false);
+  const hitTimer = useRef(0);
   const breakCb = useRef(onOreBreak);
   breakCb.current = onOreBreak;
 
@@ -105,13 +112,20 @@ export function MiningScene({
     });
   };
 
-  // Swings land on the ore at the pace of the pickaxe animation.
+  // Hits are driven by the swing animation itself: each loop (start or
+  // iteration) schedules a chip at the exact impact point of that cycle, so
+  // the ore always breaks on the rightward downswing and can never drift.
+  const scheduleImpact = (e: { animationName: string }) => {
+    if (e.animationName !== "swing") return;
+    if (strikeFxRef.current) return; // one-shot power strike: hit already landed
+    window.clearTimeout(hitTimer.current);
+    hitTimer.current = window.setTimeout(applyHit, SWING_MS * IMPACT_FRACTION);
+  };
+
   useEffect(() => {
-    if (state !== "mining") return;
-    const id = setInterval(applyHit, SWING_MS);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, ore.id]);
+    if (state !== "mining") window.clearTimeout(hitTimer.current);
+    return () => window.clearTimeout(hitTimer.current);
+  }, [state]);
 
   // Fresh ore when the skin changes.
   useEffect(() => {
@@ -126,8 +140,14 @@ export function MiningScene({
       return;
     }
     applyHit();
+    window.clearTimeout(hitTimer.current); // this cycle's chip is spent on the strike
+    strikeFxRef.current = true;
     setStrikeFx((n) => n + 1);
-    const id = window.setTimeout(() => setStrikeFx(0), 320);
+    const id = window.setTimeout(() => {
+      strikeFxRef.current = false;
+      setStrikeFx(0);
+      setSwingEpoch((n) => n + 1); // restart the loop swing + spark in phase
+    }, STRIKE_MS);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strikes]);
@@ -172,6 +192,9 @@ export function MiningScene({
 
       {showPick && (
         <div
+          key={`swing-${swingEpoch}`}
+          onAnimationStart={scheduleImpact}
+          onAnimationIteration={scheduleImpact}
           className={
             strikeFx > 0 ? "pick-strike"
             : state === "celebrating" ? "pick-party"
@@ -202,7 +225,11 @@ export function MiningScene({
               <PixelGrid grid={SPARK} palette={sparks} size={size * 0.9} />
             </div>
           ) : (
-            <div className="spark" style={{ position: "absolute", right: 1.2 * size, bottom: 4 * size }}>
+            <div
+              key={`spark-${swingEpoch}`}
+              className="spark"
+              style={{ position: "absolute", right: 1.2 * size, bottom: 4 * size }}
+            >
               <PixelGrid grid={SPARK} palette={sparks} size={size * 0.5} />
             </div>
           )}

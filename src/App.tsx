@@ -397,13 +397,7 @@ function Pendant({
     shakeTimer.current = window.setTimeout(() => setShakeOn(false), 260);
   };
 
-  const onOreBreak = () => {
-    setOresCracked((n) => {
-      const next = n + 1;
-      setFeed((f) => [...f.slice(-8), `› ore cracked! fresh ${oreDef.name.toLowerCase()} rolled in (#${next})`]);
-      return next;
-    });
-  };
+  const onOreBreak = () => setOresCracked((n) => n + 1);
 
   const state: SceneState = win ? "celebrating" : mining ? "mining" : "sleeping";
 
