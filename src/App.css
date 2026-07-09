@@ -761,6 +761,25 @@ body,
   height: 3px;
 }
 
+.statusband {
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  overflow: hidden;
+}
+
+.statusband-error,
+.statusband-offline {
+  border-color: var(--accent2);
+  color: var(--accent2);
+  background: color-mix(in srgb, var(--accent2) 8%, transparent);
+}
+
 .feed {
   flex: 1;
   background: var(--bg1);

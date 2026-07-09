@@ -322,6 +322,7 @@ function Pendant({
   const [totalHashes, setTotalHashes] = useState(0);
   const [feed, setFeed] = useState<string[]>([]);
   const [status, setStatus] = useState("connecting...");
+  const [statusState, setStatusState] = useState("connecting");
   const [throttle, setThrottle] = useState(settings.throttle);
   const [uptime, setUptime] = useState(0);
   const [win, setWin] = useState<{ hash: string; outcome: string } | null>(null);
@@ -350,9 +351,10 @@ function Pendant({
         setTotalHashes(e.payload.total_hashes);
         setFeed((f) => [...f.slice(-8), e.payload.sample_hash]);
       }),
-      listen<{ state: string; message: string }>("miner-status", (e) =>
-        setStatus(e.payload.message)
-      ),
+      listen<{ state: string; message: string }>("miner-status", (e) => {
+        setStatus(e.payload.message);
+        setStatusState(e.payload.state);
+      }),
       listen<{ hash: string; outcome: string }>("block-found", (e) =>
         setWin(e.payload)
       ),
@@ -508,6 +510,10 @@ function Pendant({
               }}
             />
           </div>
+
+          {["degraded", "backoff", "error", "offline"].includes(statusState) && (
+            <div className={`statusband statusband-${statusState}`}>{status}</div>
+          )}
 
           <div className="feed">
             <div className="feed-label">HASH FEED</div>

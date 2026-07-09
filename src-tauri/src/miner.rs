@@ -70,26 +70,59 @@ pub fn start(
         let node = node.clone();
         let app = app.clone();
         std::thread::spawn(move || {
+            let store = |t: rpc::Template| -> (bool, u32) {
+                let height = t.height;
+                let mut guard = template.lock().unwrap();
+                let changed = guard
+                    .as_ref()
+                    .map(|old| old.prev_hash != t.prev_hash)
+                    .unwrap_or(true);
+                *guard = Some(t);
+                (changed, height)
+            };
+            let mut delay = TEMPLATE_REFRESH_SECS;
             while running.load(Ordering::Relaxed) {
                 match rpc::fetch_template(&node) {
-                    Ok(t) => {
-                        let height = t.height;
-                        let changed = {
-                            let mut guard = template.lock().unwrap();
-                            let changed = guard
-                                .as_ref()
-                                .map(|old| old.prev_hash != t.prev_hash)
-                                .unwrap_or(true);
-                            *guard = Some(t);
-                            changed
-                        };
+                    Ok(rpc::FetchOutcome::Node(t)) => {
+                        delay = TEMPLATE_REFRESH_SECS;
+                        let (changed, height) = store(t);
                         if changed {
                             emit_status(&app, "mining", &format!("mining block #{height}"));
                         }
                     }
-                    Err(e) => emit_status(&app, "offline", &e),
+                    Ok(rpc::FetchOutcome::Fallback(t, why)) => {
+                        delay = TEMPLATE_REFRESH_SECS;
+                        let (_, height) = store(t);
+                        let state = match why {
+                            rpc::RpcError::Auth(_) => "error",
+                            _ => "degraded",
+                        };
+                        emit_status(
+                            &app,
+                            state,
+                            &format!("{why} — mining block #{height} via public data"),
+                        );
+                    }
+                    // Rate limited: current template is still valid work;
+                    // back off so the shared relay recovers.
+                    Err(rpc::RpcError::RateLimited) => {
+                        delay = (delay * 2).min(600);
+                        emit_status(
+                            &app,
+                            "backoff",
+                            &format!("relay busy — retrying in {delay}s"),
+                        );
+                    }
+                    Err(rpc::RpcError::Auth(e)) => {
+                        delay = 300;
+                        emit_status(&app, "error", &e);
+                    }
+                    Err(e) => {
+                        delay = TEMPLATE_REFRESH_SECS;
+                        emit_status(&app, "offline", &e.to_string());
+                    }
                 }
-                for _ in 0..TEMPLATE_REFRESH_SECS {
+                for _ in 0..delay {
                     if !running.load(Ordering::Relaxed) {
                         return;
                     }

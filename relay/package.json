@@ -1,0 +1,10 @@
+{
+  "name": "satoshi-pendant-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pass-through Bitcoin JSON-RPC relay: Satoshi Pendant app -> GetBlock hosted node. No dependencies.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

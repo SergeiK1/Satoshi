@@ -49,8 +49,14 @@ fn start_mining(app: tauri::AppHandle, state: State<AppState>) -> Result<(), Str
     }
     let settings = config::load();
     let script = address::address_to_script_pubkey(&settings.address)?;
+    // Zero-config default: the built-in relay. A custom rpc_url in
+    // settings.json overrides it (with whatever credentials are set there).
     let node = if settings.rpc_url.is_empty() {
-        None
+        Some(rpc::NodeConfig {
+            url: rpc::DEFAULT_RELAY_URL.into(),
+            user: rpc::DEFAULT_RELAY_USER.into(),
+            pass: rpc::DEFAULT_RELAY_PASS.into(),
+        })
     } else {
         Some(rpc::NodeConfig {
             url: settings.rpc_url.clone(),

@@ -1,0 +1,19 @@
+{
+  "_readme": "Template for the app's settings file. The real file lives at ~/Library/Application Support/satoshi-pendant/settings.json (macOS) or %APPDATA%/satoshi-pendant/settings.json (Windows) and is created automatically on first run. Keys starting with _ are comments and are ignored by the app.",
+
+  "_comment_address": "USER_BTC_ADDRESS — your payout address (bc1.../1.../3...). Normally you enter this in the app's onboarding screen; only pre-fill it here if you want to skip that.",
+  "address": "",
+
+  "character": "",
+  "ore": "",
+  "pickaxe": "",
+  "theme": "",
+  "throttle": 15,
+
+  "_comment_rpc_url": "Leave empty to use the built-in Satoshi Pendant relay (https://akio5.duckdns.org/relay) — this is the normal zero-config mode. Only set this if you run your own Bitcoin Core node / relay; the app then fetches work and submits blocks through your endpoint instead.",
+  "rpc_url": "",
+
+  "_comment_rpc_auth": "HTTP Basic auth for a CUSTOM rpc_url above. Ignored when rpc_url is empty (the built-in relay's shared credentials are embedded in the app).",
+  "rpc_user": "",
+  "rpc_pass": ""
+}
