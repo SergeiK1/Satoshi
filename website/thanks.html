@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-theme="neo">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Download — Satoshi Pendant</title>
+  <meta name="robots" content="noindex" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="logo" href="index.html" style="text-decoration:none">SATOSHI&nbsp;PENDANT</a>
+    </div>
+  </nav>
+
+  <section class="section thanks">
+    <p class="kicker">download · satoshi pendant</p>
+    <h1 class="thanks-title">Thanks for downloading.</h1>
+    <p class="thanks-sub">
+      Your download should start automatically. If it doesn't,
+      <a class="inline-link" id="manual-link" href="#">start it manually</a>.
+    </p>
+
+    <div class="install" id="help-mac">
+      <h3>Install on macOS</h3>
+      <ol>
+        <li>Open the downloaded <code>.dmg</code> and drag Satoshi Pendant into Applications.</li>
+        <li>The build is unsigned, so on first launch right-click <code>Satoshi Pendant.app</code> and choose <strong>Open</strong>, then <strong>Open</strong> again.</li>
+        <li>If macOS still blocks it, run <code>xattr -cr "/Applications/Satoshi Pendant.app"</code> in Terminal and launch again.</li>
+      </ol>
+    </div>
+
+    <div class="install" id="help-win" hidden>
+      <h3>Install on Windows</h3>
+      <ol>
+        <li>Run the downloaded installer.</li>
+        <li>The build is unsigned, so if SmartScreen appears click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+      </ol>
+    </div>
+
+    <p class="muted-note" id="win-missing" hidden>
+      This build isn't up yet. Check back soon, or watch the
+      <a class="inline-link" href="https://github.com/SergeiK1/Satoshi" target="_blank" rel="noopener">GitHub page</a>.
+    </p>
+
+    <hr class="thanks-rule" />
+
+    <p class="muted-note">
+      Don't trust it? Good instinct, the whole thing is
+      <a class="inline-link" href="https://github.com/SergeiK1/Satoshi" target="_blank" rel="noopener">open source</a>,
+      go check.
+    </p>
+
+    <a class="btn btn-ghost" href="index.html">← back to the site</a>
+  </section>
+
+  <footer class="footer">
+    <span>every hash is a lottery ticket · good luck</span>
+  </footer>
+
+  <script>
+    // keep whatever theme the visitor picked on the main page
+    try {
+      var t = localStorage.getItem("pendant-theme");
+      if (t) document.documentElement.dataset.theme = t;
+    } catch (_) {}
+
+    var FILES = {
+      mac: "downloads/Satoshi-Pendant_0.1.0_aarch64.dmg",
+      win: "downloads/Satoshi-Pendant_0.1.0_x64-setup.exe",
+    };
+
+    var platform = new URLSearchParams(location.search).get("platform");
+    if (platform !== "win") platform = "mac";
+
+    document.getElementById("help-mac").hidden = platform !== "mac";
+    document.getElementById("help-win").hidden = platform !== "win";
+
+    var link = document.getElementById("manual-link");
+    link.href = FILES[platform];
+    link.setAttribute("download", "");
+
+    function startDownload() {
+      var a = document.createElement("a");
+      a.href = FILES[platform];
+      a.setAttribute("download", "");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    // check the file actually exists before auto-downloading, so a missing
+    // build shows a notice instead of a 404
+    if (location.protocol === "file:") {
+      setTimeout(startDownload, 600);
+    } else {
+      fetch(FILES[platform], { method: "HEAD" })
+        .then(function (r) {
+          if (r.ok) {
+            setTimeout(startDownload, 600);
+          } else {
+            throw new Error();
+          }
+        })
+        .catch(function () {
+          document.getElementById("help-" + platform).hidden = true;
+          document.getElementById("win-missing").hidden = false;
+          document.querySelector(".thanks-sub").hidden = true;
+        });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" data-theme="neo">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Satoshi Pendant · a tiny desktop app that mines real Bitcoin</title>
+  <meta name="description" content="A free Mac and Windows app that solo-mines real Bitcoin from the corner of your screen. A perpetual lottery ticket." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ============ navbar ============ -->
+  <nav class="nav">
+    <div class="nav-inner">
+      <span class="logo">SATOSHI&nbsp;PENDANT</span>
+      <div class="theme-row" role="radiogroup" aria-label="Site theme">
+        <button class="swatch" data-set-theme="neo" role="radio" aria-label="Neo Future theme" title="Neo Future">
+          <canvas width="36" height="36" data-mini="neo"></canvas>
+        </button>
+        <button class="swatch" data-set-theme="wood" role="radio" aria-label="Kyoto Wood theme" title="Kyoto Wood">
+          <canvas width="36" height="36" data-mini="wood"></canvas>
+        </button>
+        <button class="swatch" data-set-theme="garden" role="radio" aria-label="Rose Garden theme" title="Rose Garden">
+          <canvas width="36" height="36" data-mini="garden"></canvas>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ============ hero ============ -->
+  <header class="hero">
+    <div class="hero-copy">
+      <p class="kicker">free · mac + windows · open source</p>
+      <h1>A tiny pixel miner that digs for <span class="accent">real Bitcoin</span>.</h1>
+      <p class="sub">
+        Satoshi Pendant sits in the corner of your screen and mines against the
+        real Bitcoin network. A lottery ticket that never expires.
+      </p>
+      <div class="hero-btns">
+        <a class="btn btn-big" href="thanks.html?platform=mac">
+           Mac <span class="ext">.dmg</span>
+        </a>
+        <a class="btn btn-big" href="thanks.html?platform=win">
+          ⊞ Windows <span class="ext">.exe</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/SergeiK1/Satoshi" target="_blank" rel="noopener">View the code</a>
+      </div>
+    </div>
+
+    <!-- pendant widget mock -->
+    <div class="pendant" aria-hidden="true">
+      <div class="accent-line"></div>
+      <div class="pendant-frame"></div>
+      <div class="pendant-top">
+        <span class="led"><i class="dot"></i> MINING</span>
+        <span class="pendant-x">— □ ×</span>
+      </div>
+      <div class="stage">
+        <canvas class="spr-char" width="96" height="96"></canvas>
+        <canvas class="spr-pick" width="48" height="48"></canvas>
+        <canvas class="spr-spark" width="30" height="30"></canvas>
+        <canvas class="spr-ore" width="80" height="48"></canvas>
+      </div>
+      <div class="panel">
+        <div class="panel-row"><span class="panel-label">HASHRATE</span><span class="panel-value">1.24 MH/s</span></div>
+        <div class="bar"><div class="bar-fill"></div></div>
+      </div>
+      <div class="feed">
+        <span class="feed-label">FEED</span>
+        <span class="feed-line" id="feed-line">still digging…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ how it works ============ -->
+  <section class="section">
+    <h2>How it works</h2>
+    <div class="steps">
+      <div class="card">
+        <span class="step-num">01</span>
+        <h3>Download it</h3>
+        <p>Free app for Mac and Windows. No account, no signup, no email.</p>
+      </div>
+      <div class="card">
+        <span class="step-num">02</span>
+        <h3>Paste your address</h3>
+        <p>Your own public Bitcoin address, the kind you can share with anyone. The app never touches your private keys.</p>
+      </div>
+      <div class="card">
+        <span class="step-num">03</span>
+        <h3>Pick a character</h3>
+        <p>A robot, a shiba, a slime, a bee. Ten characters across three themes.</p>
+      </div>
+      <div class="card">
+        <span class="step-num">04</span>
+        <h3>Let it dig</h3>
+        <p>Real SHA-256 hashing against the live Bitcoin network. No pool, no middleman. Uses very little CPU, with a throttle slider if you want less.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ the honest part ============ -->
+  <section class="section honest">
+    <h2>The honest part</h2>
+    <p class="big-honest">
+      You are <em>almost certainly</em> never going to win. But you might.
+    </p>
+    <p>
+      If your computer ever guesses a hash correctly, you win the full block reward:
+      <strong>3.125 BTC</strong>, <strong id="btc-usd">a few hundred grand at today's
+      prices</strong>, straight to your own wallet. No pool, no cut taken.
+    </p>
+    <p class="muted-note">
+      The exact odds are on the GitHub page if you're curious. Short version:
+      astronomical. This is a collectible, not an income strategy.
+    </p>
+  </section>
+
+  <!-- ============ open source ============ -->
+  <section class="section opensource">
+    <h2>It's open source, by the way</h2>
+    <p>
+      An app that asks for a Bitcoin address and promises it's mining "for real" should
+      let you check whats going on in the backround.... so I made the whole thing open source, its on GitHub
+      feel free to mess around and tell me if I f*cked smth up  :) <br>
+      No custody, no telemetry. <br><br>
+     [Open software, as it should be]
+    </p>
+    <a class="btn btn-ghost" href="https://github.com/SergeiK1/Satoshi" target="_blank" rel="noopener">
+      github.com/SergeiK1/Satoshi →
+    </a>
+  </section>
+
+  <!-- ============ download ============ -->
+  <section class="section download" id="download">
+    <h2>Get your pendant</h2>
+    <p>Free forever. Adjustable CPU throttle. Uninstall anytime.</p>
+    <div class="dl-btns">
+      <a class="btn btn-big" href="thanks.html?platform=mac">
+         Download for Mac <span class="ext">.dmg</span>
+      </a>
+      <a class="btn btn-big" href="thanks.html?platform=win">
+        ⊞ Download for Windows <span class="ext">.exe</span>
+      </a>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>every hash is a lottery ticket · good luck</span>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
